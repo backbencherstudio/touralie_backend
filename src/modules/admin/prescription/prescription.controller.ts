@@ -8,6 +8,7 @@ import {
   Delete,
   UseGuards,
   Query,
+  Request,
 } from '@nestjs/common';
 import { PrescriptionService } from './prescription.service';
 import {
@@ -57,8 +58,33 @@ Optional fields:
     },
   })
   @Post()
-  createPrescription(@Body() createPrescriptionDto: CreatePrescriptionDto) {
-    return this.prescriptionService.createPrescription(createPrescriptionDto);
+  createPrescription(
+    @Body() createPrescriptionDto: CreatePrescriptionDto,
+    @Request() req,
+  ) {
+    return this.prescriptionService.createPrescription(
+      createPrescriptionDto,
+      req?.user?.userId,
+    );
+  }
+
+  @Patch(':id')
+  updatePrescription(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      title?: string;
+      videos?: Array<{
+        video_id: string;
+        reps?: string;
+        sets?: string;
+        weight?: string;
+        note?: string;
+        category_ids?: string[];
+      }>;
+    },
+  ) {
+    return this.prescriptionService.updatePrescription(id, body);
   }
 
   @ApiOperation({

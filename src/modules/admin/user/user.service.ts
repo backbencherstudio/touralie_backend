@@ -18,6 +18,7 @@ import { Prisma } from 'prisma/generated/client';
 import { ActivityRepository } from 'src/common/repository/activity/activity.repository';
 import { ADMIN_ACCESS_ROLES, Role } from 'src/common/guard/role/role.enum';
 import { MailService } from 'src/mail/mail.service';
+import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class UserService {
@@ -30,9 +31,26 @@ export class UserService {
 
   async create(createUserDto: CreateUserDto) {
     try {
-      const user = await this.userRepository.createUser(createUserDto);
+      const email = createUserDto.email?.trim().toLowerCase();
+      const user = await this.userRepository.createUser({
+        ...createUserDto,
+        email,
+        type: createUserDto.type || Role.USER,
+        status: 1,
+        approved_at: DateHelper.now(),
+      });
 
       if (user.success) {
+        if (email) {
+          await this.prisma.user.updateMany({
+            where: { email, email_verified_at: null },
+            data: { email_verified_at: new Date() },
+          });
+        }
+        await this.activityRepository.createActivity(
+          'New Member Added',
+          `Member "${createUserDto.name || email}" was added from the dashboard.`,
+        );
         return {
           success: user.success,
           message: user.message,
@@ -391,6 +409,89 @@ export class UserService {
       throw error;
     }
     return { success: true, message: 'User updated successfully' };
+  }
+
+  async getPractitionerUsageStats() {
+    const practitioners = await this.prisma.user.findMany({
+      where: {
+        type: Role.PRACTITIONER,
+        deleted_at: null,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        status: true,
+        _count: {
+          select: {
+            created_prescriptions: true,
+          },
+        },
+      },
+      orderBy: { created_at: 'desc' },
+    });
+
+    const totalPrescriptions = practitioners.reduce(
+      (sum, p) => sum + (p._count?.created_prescriptions ?? 0),
+      0,
+    );
+
+    const data = practitioners.map((p) => {
+      const count = p._count?.created_prescriptions ?? 0;
+      const percentage =
+        totalPrescriptions > 0
+          ? Number(((count / totalPrescriptions) * 100).toFixed(1))
+          : 0;
+      return {
+        id: p.id,
+        name: p.name || p.email || 'Practitioner',
+        email: p.email,
+        status: p.status,
+        prescriptions_count: count,
+        percentage,
+      };
+    });
+
+    return {
+      success: true,
+      message: 'Practitioner usage statistics fetched successfully',
+      data: {
+        total_practitioners: practitioners.length,
+        total_prescriptions: totalPrescriptions,
+        practitioners: data,
+      },
+    };
+  }
+
+  async resetPasswordByAdmin(id: string, newPassword: string) {
+    if (!newPassword || newPassword.trim().length < 6) {
+      throw new BadRequestException(
+        'Password must be at least 6 characters long',
+      );
+    }
+
+    const existing = await this.prisma.user.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('User not found');
+
+    const hashedPassword = await bcrypt.hash(
+      newPassword.trim(),
+      appConfig().security.salt || 10,
+    );
+
+    await this.prisma.user.update({
+      where: { id },
+      data: { password: hashedPassword },
+    });
+
+    await this.activityRepository.createActivity(
+      'Password Reset',
+      `Password was reset by admin for "${existing.name || existing.email}".`,
+    );
+
+    return {
+      success: true,
+      message: 'Password reset successfully',
+    };
   }
 
   async remove(id: string) {

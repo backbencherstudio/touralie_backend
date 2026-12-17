@@ -15,6 +15,111 @@ export class NotificationService {
     private userRepository: UserRepository,
   ) {}
 
+  async sendMessageBoard(
+    sender_id: string,
+    body: { patient_ids: string[]; title?: string; message: string },
+  ) {
+    const patientIds = Array.isArray(body?.patient_ids)
+      ? body.patient_ids.filter(Boolean)
+      : [];
+    const message = body?.message?.trim();
+
+    if (patientIds.length === 0) {
+      return {
+        success: false,
+        message: 'Please select at least one patient',
+      };
+    }
+    if (!message) {
+      return {
+        success: false,
+        message: 'Message cannot be empty',
+      };
+    }
+
+    const title = body?.title?.trim() || 'Message from IRClinic';
+
+    const event = await this.prisma.notificationEvent.create({
+      data: {
+        type: 'message_board',
+        title,
+        description: message,
+      },
+    });
+
+    await this.prisma.notification.createMany({
+      data: patientIds.map((receiver_id) => ({
+        sender_id,
+        receiver_id,
+        notification_event_id: event.id,
+      })),
+    });
+
+    await this.prisma.activity.create({
+      data: {
+        title: 'Message Board Sent',
+        description: `Sent message "${title}" to ${patientIds.length} patient(s).`,
+      },
+    });
+
+    return {
+      success: true,
+      message: `Message sent to ${patientIds.length} patient(s)`,
+    };
+  }
+
+  async getMessageBoardHistory(query: QueryNotificationDto) {
+    const page = Number(query.page) || 1;
+    const limit = Number(query.limit) || 20;
+    const skip = (page - 1) * limit;
+
+    const events = await this.prisma.notificationEvent.findMany({
+      where: {
+        type: 'message_board',
+        deleted_at: null,
+      },
+      include: {
+        notifications: {
+          select: {
+            id: true,
+            created_at: true,
+            sender: {
+              select: { id: true, name: true, email: true },
+            },
+            receiver: {
+              select: { id: true, name: true, email: true },
+            },
+          },
+        },
+      },
+      orderBy: { created_at: 'desc' },
+      skip,
+      take: limit,
+    });
+
+    const total = await this.prisma.notificationEvent.count({
+      where: {
+        type: 'message_board',
+        deleted_at: null,
+      },
+    });
+
+    return {
+      success: true,
+      data: events.map((ev) => ({
+        id: ev.id,
+        title: ev.title,
+        message: ev.description,
+        created_at: ev.created_at,
+        sender: ev.notifications[0]?.sender ?? null,
+        recipients: ev.notifications
+          .map((n) => n.receiver)
+          .filter(Boolean),
+      })),
+      meta_data: { page, limit, total },
+    };
+  }
+
   async findAll(user_id: string, query: QueryNotificationDto) {
     try {
       const page = Number(query.page) || 1;

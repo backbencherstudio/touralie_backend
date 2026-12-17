@@ -1,6 +1,8 @@
 import {
   Controller,
   Get,
+  Post,
+  Body,
   Param,
   Delete,
   UseGuards,
@@ -31,6 +33,25 @@ import { QueryNotificationDto } from './dto/query-notification.dto';
 @Controller('admin/notification')
 export class NotificationController {
   constructor(private readonly notificationService: NotificationService) {}
+
+  @Post('message-board')
+  async sendMessageBoard(
+    @Req() req: Request,
+    @Body()
+    body: {
+      patient_ids: string[];
+      title?: string;
+      message: string;
+    },
+  ) {
+    const sender_id = req.user.userId;
+    return this.notificationService.sendMessageBoard(sender_id, body);
+  }
+
+  @Get('message-board')
+  async getMessageBoardHistory(@Query() query: QueryNotificationDto) {
+    return this.notificationService.getMessageBoardHistory(query);
+  }
 
   @ApiOperation({
     summary: 'Retrieve All My Notifications (Admin Only)',

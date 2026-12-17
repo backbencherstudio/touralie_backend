@@ -99,8 +99,9 @@ model User {
 
   favorite_videos FavoriteVideo[]
   watch_histories WatchHistory[]
-  patients        Patient[]
-  dailyCheckIns   DailyCheckIn[]
+  patients              Patient[]
+  dailyCheckIns         DailyCheckIn[]
+  created_prescriptions Prescription[] @relation("PrescriptionCreator")
 
   videos Video[]
 
@@ -476,8 +477,10 @@ model Category {
   updated_at DateTime  @default(now())
   deleted_at DateTime?
 
-  title  String
-  videos Video[]
+  title        String
+  group        String?
+  videos       Video[]
+  multi_videos Video[] @relation("VideoCategories")
 
   @@map("categories")
 }
@@ -531,7 +534,8 @@ model Video {
   type        VideoType   @default(OTHER)
   visibility  Visibility  @default(PRIVATE)
 
-  category Category? @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  category   Category?  @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  categories Category[] @relation("VideoCategories")
 
   users                  User[]
   favorite_videos        FavoriteVideo[]
@@ -589,6 +593,8 @@ model Prescription {
   deleted_at DateTime?
 
   title           String
+  created_by_id   String?
+  created_by      User?               @relation("PrescriptionCreator", fields: [created_by_id], references: [id], onDelete: SetNull)
   videos          PrescriptionVideo[]
   patients        Patient[]
   watch_histories WatchHistory[]      @relation("PrescriptionWatchHistory")
@@ -600,10 +606,11 @@ model PrescriptionVideo {
   id         String   @id @default(cuid())
   created_at DateTime @default(now())
 
-  reps   String?
-  sets   String?
-  weight String?
-  note   String?
+  reps       String?
+  sets       String?
+  weight     String?
+  note       String?
+  sort_order Int?    @default(0)
 
   prescription_id String
   video_id        String

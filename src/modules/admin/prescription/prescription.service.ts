@@ -25,7 +25,10 @@ export class PrescriptionService {
     private readonly mailService: MailService,
   ) {}
 
-  async createPrescription(createPrescriptionDto: CreatePrescriptionDto) {
+  async createPrescription(
+    createPrescriptionDto: CreatePrescriptionDto,
+    createdById?: string,
+  ) {
     // Validate: only users with type "patient" can be assigned as patients
     const users = await this.prisma.user.findMany({
       where: { id: { in: createPrescriptionDto.patient_ids } },
@@ -46,9 +49,11 @@ export class PrescriptionService {
     const prescription = await this.prisma.prescription.create({
       data: {
         title: createPrescriptionDto.title,
+        ...(createdById ? { created_by_id: createdById } : {}),
         videos: {
           create: createPrescriptionDto.videos.map((video, index) => ({
             created_at: new Date(now + index * 1000),
+            sort_order: index,
             video: {
               connect: {
                 id: video.video_id,
@@ -338,6 +343,7 @@ export class PrescriptionService {
             title: true,
             videos: {
               orderBy: [
+                { sort_order: 'asc' },
                 { created_at: 'asc' },
                 { id: 'asc' },
               ],
@@ -347,6 +353,7 @@ export class PrescriptionService {
                 sets: true,
                 weight: true,
                 note: true,
+                sort_order: true,
                 video: {
                   select: {
                     id: true,
@@ -357,7 +364,15 @@ export class PrescriptionService {
                     url: true,
                     category: {
                       select: {
+                        id: true,
                         title: true,
+                      },
+                    },
+                    categories: {
+                      select: {
+                        id: true,
+                        title: true,
+                        group: true,
                       },
                     },
                   },
@@ -383,6 +398,8 @@ export class PrescriptionService {
       total_videos: patient?.prescription?.videos?.length,
       videos: patient?.prescription?.videos?.map((video) => ({
         video_id: video.id,
+        library_video_id: video.video.id,
+        sort_order: video.sort_order ?? 0,
         reps: video.reps,
         sets: video.sets,
         weight: video.weight,
@@ -394,8 +411,9 @@ export class PrescriptionService {
           ? SojebStorage.url(video.video.thumbnail_url)
           : null,
         url: video.video.url ? SojebStorage.url(video.video.url) : null,
-
+        category_id: video?.video?.category?.id,
         category: video?.video?.category?.title,
+        categories: video?.video?.categories ?? [],
       })),
     };
 
@@ -500,6 +518,88 @@ export class PrescriptionService {
     return {
       success: true,
       message: 'Prescription template deleted successfully',
+    };
+  }
+
+  async updatePrescription(
+    id: string,
+    body: {
+      title?: string;
+      videos?: Array<{
+        video_id: string;
+        reps?: string;
+        sets?: string;
+        weight?: string;
+        note?: string;
+        category_ids?: string[];
+      }>;
+    },
+  ) {
+    const existing = await this.prisma.prescription.findUnique({
+      where: { id },
+    });
+    if (!existing) {
+      throw new BadRequestException('Prescription not found');
+    }
+
+    const now = Date.now();
+    await this.prisma.$transaction(async (tx) => {
+      if (body.title !== undefined && body.title.trim()) {
+        await tx.prescription.update({
+          where: { id },
+          data: { title: body.title.trim() },
+        });
+      }
+
+      if (Array.isArray(body.videos)) {
+        if (body.videos.length === 0) {
+          throw new BadRequestException(
+            'A program must contain at least one video',
+          );
+        }
+
+        await tx.prescriptionVideo.deleteMany({
+          where: { prescription_id: id },
+        });
+
+        for (let index = 0; index < body.videos.length; index++) {
+          const item = body.videos[index];
+          await tx.prescriptionVideo.create({
+            data: {
+              prescription_id: id,
+              video_id: item.video_id,
+              reps: item.reps,
+              sets: item.sets,
+              weight: item.weight,
+              note: item.note,
+              sort_order: index,
+              created_at: new Date(now + index * 1000),
+            },
+          });
+
+          if (Array.isArray(item.category_ids)) {
+            await tx.video.update({
+              where: { id: item.video_id },
+              data: {
+                category_id: item.category_ids[0] ?? null,
+                categories: {
+                  set: item.category_ids.map((cid) => ({ id: cid })),
+                },
+              },
+            });
+          }
+        }
+      }
+    });
+
+    await this.activityRepository.createActivity(
+      'Prescription Updated',
+      `Prescription "${body.title?.trim() || existing.title}" was updated.`,
+    );
+
+    return {
+      success: true,
+      message: 'Prescription updated successfully',
     };
   }
 

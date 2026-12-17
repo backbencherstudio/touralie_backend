@@ -81,6 +81,15 @@ export class FiltersQueryDto {
   category_id?: string;
 
   @ApiProperty({
+    description: 'Comma-separated category IDs to filter by',
+    example: 'id1,id2',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  category_ids?: string;
+
+  @ApiProperty({
     description: 'Type of the video',
     enum: VideoType,
     example: VideoType.PRESCRIBABLE,

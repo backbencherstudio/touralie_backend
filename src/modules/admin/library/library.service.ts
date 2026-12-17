@@ -342,6 +342,7 @@ export class LibraryService {
       end_date,
       status,
       category_id,
+      category_ids,
       type,
       media_type,
     } = query;
@@ -363,7 +364,33 @@ export class LibraryService {
     }
 
     if (category_id) {
-      where.category_id = category_id;
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        {
+          OR: [
+            { category_id },
+            { categories: { some: { id: category_id } } },
+          ],
+        },
+      ];
+    }
+
+    if (category_ids) {
+      const ids = category_ids
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean);
+      if (ids.length > 0) {
+        where.AND = [
+          ...(Array.isArray(where.AND) ? where.AND : []),
+          ...ids.map((cid) => ({
+            OR: [
+              { category_id: cid },
+              { categories: { some: { id: cid } } },
+            ],
+          })),
+        ];
+      }
     }
 
     if (type) {
@@ -397,6 +424,14 @@ export class LibraryService {
           select: {
             id: true,
             title: true,
+            group: true,
+          },
+        },
+        categories: {
+          select: {
+            id: true,
+            title: true,
+            group: true,
           },
         },
       },
@@ -421,8 +456,11 @@ export class LibraryService {
         created_at: video.created_at,
         status: video.status,
         media_type: video.media_type,
+        url: video.url ? SojebStorage.url(video.url) : null,
         thumbnail_url: rawThumb ? SojebStorage.url(rawThumb) : null,
+        category_id: video.category?.id ?? null,
         category: video.category?.title,
+        categories: video.categories ?? [],
       };
     });
 
@@ -474,6 +512,14 @@ export class LibraryService {
           select: {
             id: true,
             title: true,
+            group: true,
+          },
+        },
+        categories: {
+          select: {
+            id: true,
+            title: true,
+            group: true,
           },
         },
       },
@@ -545,8 +591,32 @@ export class LibraryService {
     const user_ids = data.user_ids;
     delete data.user_ids;
 
-    // Validate category_id if provided
-    if (data.category_id) {
+    const category_ids: string[] | undefined = data.category_ids;
+    delete data.category_ids;
+
+    if (Array.isArray(category_ids)) {
+      if (category_ids.length > 0) {
+        const foundCategories = await this.prisma.category.findMany({
+          where: { id: { in: category_ids } },
+          select: { id: true },
+        });
+        const foundIds = new Set(foundCategories.map((c) => c.id));
+        const missing = category_ids.filter((cid) => !foundIds.has(cid));
+        if (missing.length > 0) {
+          throw new BadRequestException(
+            `Category ID(s) "${missing.join(', ')}" do not exist`,
+          );
+        }
+        data.category_id = category_ids[0];
+        data.categories = {
+          set: category_ids.map((cid) => ({ id: cid })),
+        };
+      } else {
+        data.category_id = null;
+        data.categories = { set: [] };
+      }
+    } else if (data.category_id) {
+      // Validate category_id if provided
       const categoryExists = await this.prisma.category.findUnique({
         where: { id: data.category_id },
       });
@@ -555,6 +625,9 @@ export class LibraryService {
           `Category with ID "${data.category_id}" does not exist`,
         );
       }
+      data.categories = {
+        set: [{ id: data.category_id }],
+      };
     }
 
     // Safely validate user_ids if provided
@@ -608,6 +681,14 @@ export class LibraryService {
           select: {
             id: true,
             title: true,
+            group: true,
+          },
+        },
+        categories: {
+          select: {
+            id: true,
+            title: true,
+            group: true,
           },
         },
       },

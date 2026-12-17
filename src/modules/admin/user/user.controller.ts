@@ -33,7 +33,7 @@ import { QueryUserDto } from './dto/query-user.dto';
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
-  @Roles(Role.ADMIN)
+  @Roles(Role.ADMIN, Role.PRACTITIONER)
   @ApiExcludeEndpoint()
   @ApiResponse({ description: 'Create a user' })
   @Post()
@@ -191,6 +191,13 @@ The result is sorted by registration date (descending) by default.
     }
   }
 
+  @ApiBearerAuth('practitioner_token')
+  @Roles(Role.ADMIN, Role.PRACTITIONER)
+  @Get('practitioner-stats')
+  async getPractitionerStats() {
+    return this.userService.getPractitionerUsageStats();
+  }
+
   @ApiOperation({
     summary: 'Get Detailed User Profile (Admin Only)',
     description: `
@@ -226,6 +233,15 @@ Includes profile details, settings, and activity summary.
   async findOne(@Param('id') id: string, @Request() req) {
     const user = await this.userService.findOne(id, req.user.userId);
     return user;
+  }
+
+  @Roles(Role.ADMIN, Role.PRACTITIONER)
+  @Patch(':id/reset-password')
+  async resetPasswordByAdmin(
+    @Param('id') id: string,
+    @Body() body: { password: string },
+  ) {
+    return this.userService.resetPasswordByAdmin(id, body?.password);
   }
 
   @ApiOperation({
