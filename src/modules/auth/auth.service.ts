@@ -165,9 +165,13 @@ export class AuthService {
     token?: string,
   ): Promise<any> {
     const _password = pass;
+    const normalizedEmail = email.trim();
     const user = await this.prisma.user.findFirst({
       where: {
-        email: email,
+        email: {
+          equals: normalizedEmail,
+          mode: 'insensitive',
+        },
       },
     });
 
@@ -183,7 +187,7 @@ export class AuthService {
         });
       }
       const _isValidPassword = await this.userRepository.validatePassword({
-        email: email,
+        email: user.email,
         password: _password,
       });
       if (_isValidPassword) {
